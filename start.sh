@@ -25,7 +25,7 @@ if [[ -f "${SCRIPT_DIR}/.env" ]]; then
   done < "${SCRIPT_DIR}/.env"
 fi
 
-IMAGE="${IMAGE:-inkling-mini-ciru-halo:v1.6.0}"
+IMAGE="${IMAGE:-inkling-mini-ciru-halo:v1.7.0}"
 CONTAINER_NAME="${CONTAINER_NAME:-inkling-mini-ciru-halo}"
 PORT="${PORT:-8080}"                          # host publish port (container listens on 18753)
 MODEL_DIR="${MODEL_DIR:-${SCRIPT_DIR}/models}"
@@ -125,30 +125,6 @@ snapshot_download(
     exit 1
   fi
 
-  # Verify every marker serve.sh needs at launch. A partial download otherwise
-  # dies at startup with an opaque "missing fitted expert weights" / "Checkpoint
-  # files missing" error; catching it here names the exact missing file.
-  marker_files=(
-    config.json
-    model.safetensors.index.json
-    model-00001-of-00001.safetensors
-    mtp.safetensors
-    tiktoken/tokenizer.model
-    optimized-weights/experts/layer6.pt
-    optimized-weights/experts/layer12.pt
-    optimized-weights/experts/layer17.pt
-    optimized-weights/final-layers/layer20-c1.safetensors
-    optimized-weights/final-layers/layer21-c1.safetensors
-    optimized-weights/final-layers/layer22-c1.safetensors
-    optimized-weights/final-layers/layer23-c1.safetensors
-  )
-  for marker in "${marker_files[@]}"; do
-    if [[ ! -f "${MODEL_DIR}/${marker}" ]]; then
-      echo "ERROR: download completed but ${marker} is missing from ${MODEL_DIR}"
-      exit 1
-    fi
-  done
-
   # The release ships WEIGHTS.sha256; hashing ~23 GB takes a few minutes, so this
   # runs only on a fresh download. A truncated transfer is the usual cause of a
   # mismatch.
@@ -161,10 +137,36 @@ snapshot_download(
     fi
   fi
 
-  echo "[$(date -Is)] model checkpoint ready at ${MODEL_DIR}"
 else
   echo "Model checkpoint found at ${MODEL_DIR}; skipping download."
 fi
+
+# Verify every marker serve.sh needs at launch — after a fresh download or on
+# an existing checkpoint (interrupted manual download, partial copy). A missing
+# or zero-byte file otherwise dies inside the container with an opaque "missing
+# fitted expert weights" / "Checkpoint files missing" error; catching it here
+# names the exact file. -s (non-empty) matches serve.sh's launch check.
+marker_files=(
+  config.json
+  model.safetensors.index.json
+  model-00001-of-00001.safetensors
+  mtp.safetensors
+  tiktoken/tokenizer.model
+  optimized-weights/final-layers/layer20-c1.safetensors
+  optimized-weights/final-layers/layer21-c1.safetensors
+  optimized-weights/final-layers/layer22-c1.safetensors
+  optimized-weights/final-layers/layer23-c1.safetensors
+)
+for marker in "${marker_files[@]}"; do
+  if [[ ! -s "${MODEL_DIR}/${marker}" ]]; then
+    echo "ERROR: ${marker} is missing or empty in ${MODEL_DIR} — the checkpoint is incomplete."
+    echo "       Resume the download (it is resumable), e.g.:"
+    echo "         hf download ${HF_MODEL} --local-dir ${MODEL_DIR}"
+    echo "       Or delete ${MODEL_DIR} and re-run ./start.sh."
+    exit 1
+  fi
+done
+echo "[$(date -Is)] model checkpoint ready at ${MODEL_DIR}"
 
 # ---- DFlash 2 drafter (host-side, resumable) ─────────────────────────────────
 # Separate ~942 MiB checkpoint, no checksum manifest upstream. Lives inside the

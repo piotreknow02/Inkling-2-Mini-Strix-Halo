@@ -7,7 +7,7 @@
 # smoke test's default); start.sh remaps the host port with -p.
 set -euo pipefail
 
-PREFIX="${INKLING_PREFIX:-/opt/inkling/halo-v1.6.0}"
+PREFIX="${INKLING_PREFIX:-/opt/inkling/halo-v1.7.0}"
 MODEL="${MODEL_PATH:-/models}"
 
 args=(
