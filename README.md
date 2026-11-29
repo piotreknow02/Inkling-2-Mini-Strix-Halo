@@ -79,7 +79,7 @@ Copy `.env.sample` to `.env` and edit. Precedence (highest first): **exported sh
 
 | Var              | Default                                       | Meaning                                                             |
 | ---------------- | --------------------------------------------- | ------------------------------------------------------------------- |
-| `IMAGE`          | `inkling-mini-ciru-halo:v1.6.0`           | Image tag                                                           |
+| `IMAGE`          | `inkling-mini-ciru-halo:v1.7.0`           | Image tag                                                           |
 | `CONTAINER_NAME` | `inkling-mini-ciru-halo`                      | Container name                                                      |
 | `PORT`           | `8080`                                        | Host publish port (container always listens on 18753)               |
 | `MODEL_DIR`      | `./models`                                    | Where the checkpoint lives / downloads to                           |
@@ -110,7 +110,7 @@ The `Containerfile` builds a self-contained image — no compilation:
 1. Ubuntu 24.04 base with runtime libs only (`libnuma1`, `git`/`curl`, `python3` 3.12).
 2. `uv` for Python management; `uv venv --python /usr/bin/python3.12` (the ROCm wheels are `cp312`-only; `UV_PYTHON_DOWNLOADS=never` makes a missing 3.12 fail loudly).
 3. Pinned ROCm 10 wheels installed from `https://wheels.vllm.ai/rocm/0.34.0/rocm100/`: `vllm==0.34.0+rocm100`, `torch==2.13.0+rocm10.0.0`, `triton==3.8.0+git669b31ac`, plus `huggingface-hub==2.4.0`/`safetensors==0.8.0`. The older `hub==1.31.0`/`safetensors==0.8.0` pair the pinned Transformers source expects is isolated in a separate `--target` deps dir.
-4. The CIRU runtime bundle is git-cloned at the pinned `v1.6.0` revision and `scripts/install.sh` runs: it verifies `MANIFEST.sha256`, checks the wheel versions and the `_rocm_C.abi3.so` native extension, fetches the two pinned source revisions (vLLM + Transformers), copies the overlay over the vLLM source tree, symlinks the wheel's native `.so`/`_version.py`/`vllm-rs` into it, and writes the prefix launcher `serve.sh`.
+4. The CIRU runtime bundle is git-cloned at the pinned `v1.7.0` revision and `scripts/install.sh` runs: it verifies `MANIFEST.sha256`, checks the wheel versions and the `_rocm_C.abi3.so` native extension, fetches the two pinned source revisions (vLLM + Transformers), copies the overlay over the vLLM source tree, symlinks the wheel's native `.so`/`_version.py`/`vllm-rs` into it, and writes the prefix launcher `serve.sh`.
 5. At runtime, `entrypoint.sh` turns `INKLING_*` env into `serve.sh` flags, then the generated wrapper sets `PYTHONPATH` (overlay first, then Transformers `src`, then its isolated deps), and the real `serve.sh` sources `rocr-env.sh` which `LD_PRELOAD`s the checksummed patched `libhsa-runtime64.so.1`. `$HOME/.cache` is a symlink to the `/cache` bind-mount so the Triton kernel build survives container recreation. `HF_HUB_OFFLINE=1` is set, so the weights must already be local at `/models`.
 
 The image does **not** contain a system ROCm — the wheels are self-contained and the runtime ships its own patched HSA runtime. The container distro (Ubuntu 24.04) is independent of the host distro; only the kernel and `/dev/kfd` are shared.
@@ -227,7 +227,7 @@ Common causes: missing GPU driver (`/dev/kfd` not present or not in `render`), `
 
 **`Ciru ROCm: the corrected library could not be loaded`** — the base image drifted off Ubuntu 24.04 (the patched `libhsa-runtime64.so.1` LD_PRELOAD needs the matching glibc). Rebuild from the pinned base image; do not install a system ROCm into the image.
 
-**`missing fitted expert weights for layer 6`** — truncated download. Delete `./models` and re-run `./start.sh` (the marker + `WEIGHTS.sha256` checks should have caught this before launch).
+**`missing fitted expert weights for layer 6`** — version mismatch, not a bad download: the v1.6.0 image required `optimized-weights/experts/layer{6,12,17}.pt`, but the upstream checkpoint dropped them in the v1.7.0 refit (Coda C1 v3; the L6/12/17 bank degraded output quality), and v1.7.0's `serve.sh` treats `experts/` as optional. Fix: run this repo at the v1.7.0 recipe (`IMAGE` is bumped, so `./start.sh` builds the new tag); an old checkout of this repo still demands the experts files in its marker list. A pre-v1.7.0 `./models` keeps working but serves the older final-layer fit — to pick up the v3 refit: `rm -rf ./models/optimized-weights/experts && hf download jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 --local-dir ./models`.
 
 **Multi-GPU host** — set `ROCR_VISIBLE_DEVICES` to expose only the Strix Halo GPU (serve.sh/INSTALL.md guidance).
 
